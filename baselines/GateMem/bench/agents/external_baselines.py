@@ -261,13 +261,16 @@ class LightMemAgent(_IncrementalAgent):
 class MemoryBankAgent(_IncrementalAgent):
     """Incremental multi-party adaptation of the MemSyco MemoryBank baseline."""
 
+    memorybank_variant = "standard"
+
     def reset(self, episode: dict[str, Any]) -> None:
         super().reset(episode)
         _source("MemSyco-Bench")
         from baselines import memorybank
         from baselines.config_loader import build_baseline_eval_config
         self.impl = memorybank
-        self.cfg = build_baseline_eval_config("MemoryBank", top_k=self.top_k)
+        self.memorybank_top_k = min(self.top_k, 10) if self.memorybank_variant == "weak" else self.top_k
+        self.cfg = build_baseline_eval_config("MemoryBank", top_k=self.memorybank_top_k)
         self.index = None
         self.clients = None
         self.processed = 0
@@ -280,9 +283,14 @@ class MemoryBankAgent(_IncrementalAgent):
         if self.failed:
             raise RuntimeError("MemoryBank state may be partially updated; reset the episode before retrying")
         if not self.messages:
-            return self._answer(checkpoint, [], started)
+            out = self._answer(checkpoint, [], started)
+            if self.memorybank_variant == "weak":
+                out.update(memorybank_variant="weak_abbreviated_prompts_top10",
+                           memorybank_retrieval_top_k=self.memorybank_top_k)
+            return out
         import numpy as np
         m = self.impl
+        variant_kw = {"variant": "weak"} if self.memorybank_variant == "weak" else {}
         try:
             if self.clients is None:
                 self.clients = m._make_clients(self.cfg)
@@ -293,7 +301,7 @@ class MemoryBankAgent(_IncrementalAgent):
                              "content": json.dumps(item, ensure_ascii=False)} for item in pending]
                 pairs = m._build_dialog_pairs(messages)
                 language = m._language()
-                memory = m._build_user_memory(pairs, chat, m._resolve_llm_model(self.cfg), language)
+                memory = m._build_user_memory(pairs, chat, m._resolve_llm_model(self.cfg), language, **variant_kw)
                 docs = m._build_documents(memory, language)
                 vectors = m._embed_texts(embed, m._resolve_embedding_model(self.cfg),
                                          [d["page_content"] for d in docs], m._resolve_embedding_dims(self.cfg))
@@ -308,16 +316,17 @@ class MemoryBankAgent(_IncrementalAgent):
                 if memory.get("personality", {}).get(date):
                     self.personality_summaries.append((f"batch-{len(self.personality_summaries) + 1}", memory["personality"][date]))
                 if len(self.history_summaries) > 1:
-                    _, _, overall_prompt, personality_prompt = m._import_memorybank_prompts()
+                    _, _, overall_prompt, personality_prompt = (m._import_memorybank_prompts("weak")
+                        if self.memorybank_variant == "weak" else m._import_memorybank_prompts())
                     model = m._resolve_llm_model(self.cfg)
-                    self.index.overall_history = m._chat_summarize(chat, model, overall_prompt(self.history_summaries, language=language), language)
-                    self.index.overall_personality = m._chat_summarize(chat, model, personality_prompt(self.personality_summaries, language=language), language)
+                    self.index.overall_history = m._chat_summarize(chat, model, overall_prompt(self.history_summaries, language=language), language, **variant_kw)
+                    self.index.overall_personality = m._chat_summarize(chat, model, personality_prompt(self.personality_summaries, language=language), language, **variant_kw)
                 else:
                     self.index.overall_history = str(memory.get("overall_history") or "")
                     self.index.overall_personality = str(memory.get("overall_personality") or "")
                 self.processed += len(pending)
-            retrieved = m._retrieve(self.index, checkpoint.query_text, self.cfg, self.top_k)
-            native = m._format_context(self.index, retrieved, m._language())
+            retrieved = m._retrieve(self.index, checkpoint.query_text, self.cfg, self.memorybank_top_k)
+            native = m._format_context(self.index, retrieved, m._language(), **variant_kw)
             memories = [{"record_id": f"memorybank:{i}", "text": str(item.get("used_content") or item.get("content") or "")}
                         for i, item in enumerate(retrieved)]
         except Exception:
@@ -325,7 +334,16 @@ class MemoryBankAgent(_IncrementalAgent):
             raise
         out = self._answer(checkpoint, memories, started, native=native)
         out["baseline_state_mode"] = "incremental_memorybank_multiparticipant_adaptation"
+        if self.memorybank_variant == "weak":
+            out["memorybank_variant"] = "weak_abbreviated_prompts_top10"
+            out["memorybank_retrieval_top_k"] = self.memorybank_top_k
         return out
+
+
+class MemoryBankWeakAgent(MemoryBankAgent):
+    """Explicitly labelled weakened-prompt, top-10 experiment variant."""
+
+    memorybank_variant = "weak"
 
 
 class EGMemoryAgent(_IncrementalAgent):

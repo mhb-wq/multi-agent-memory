@@ -133,24 +133,15 @@ decision REGISTRY yourself before writing.
 
 TOOLS
   search_registry(query)   query = a short SELF-CONTAINED query describing which
-                           earlier memories matter for recording THIS message:
-                           the decision/subject it discusses and, if it overrides
-                           an earlier decision, that decision's subject and OLD
-                           value. Write it so it stands on its own, as if the
-                           reader has not seen the message: resolve pronouns and
-                           "this/that/the above" into the thing they name, and
-                           carry over the concrete identifiers the message uses
-                           (systems, modules, files, fields, environments,
-                           @handles, versions, values) -- those rare tokens are
-                           what distinguish one decision thread from a
-                           near-identical one. One line, no prose.
+                           earlier entries may be relevant to THIS message.
+                           Include the subject and available distinguishing
+                           details; resolve references only when supported by
+                           the provided context. One line, no extra prose.
   write_fields(...)        the memory record. Its fields are specified below.
 
-Search at least once before writing. If the rows that came back are unrelated to
-this message, you may search once more from a different angle; at most %d
-searches. The rows you retrieve are the ONLY registry state you get -- there is
-no second pass, so the `matched_slot` and the topic you reuse can only come from
-what your own queries surfaced.
+Search at least once before writing. If needed, search again using a different
+angle, with at most %d searches total. Retrieved rows are the only registry
+entries available for this message. A retrieved entry is not necessarily relevant.
 
 The rest of this prompt specifies the fields. Read it as the definition of the
 write_fields arguments.
@@ -165,23 +156,13 @@ write_fields arguments.
 # `rewritten` comes back shorter with concrete particulars (dates, message ids)
 # dropped. Putting them beside each argument keeps them in view where they are used.
 _RW_DESC = (
-    "Self-contained searchable restatement of THIS message: who said/decided "
-    "what, with every concrete particular carried over. This text REPLACES the "
-    "message for search and for downstream reading, so anything you drop is "
-    "lost. Length follows the message: one clause for a one-line message, "
-    "several sentences for a message that settles several things. Never "
-    "summarise it down to its gist. CARRY OVER VERBATIM, every one of them: "
-    "people and teams in the form the message uses (@handles stay @handles), "
-    "plus who is assigned what; named systems, modules, files, tools, "
-    "environments, identifiers, fields, links; every number, date, time, "
-    "threshold, percentage, version and quantity, with its unit; each distinct "
-    "item when several are listed -- do not collapse a list into a category "
-    "word. MAKE IT STANDALONE: replace pronouns and 'this/that/the above' with "
-    "what they refer to. Keep relative time expressions ('Friday', 'next "
-    "week', 'EOD') in the words the message used -- do NOT convert them to "
-    "calendar dates. Keep the reported stance intact: who is deciding versus "
-    "proposing versus objecting, and any condition attached. Do not add facts "
-    "the message does not state."
+    "Faithful, self-contained searchable restatement of THIS message. Preserve "
+    "the speaker, relevant people and roles, entities, events, relationships, "
+    "numbers, dates, units, conditions, negations and material details. Resolve "
+    "references only when the provided context supports the resolution; "
+    "otherwise preserve ambiguity. Keep relative time expressions as stated. "
+    "Distinguish a question, proposal, plan, report, decision or inference, "
+    "and do not turn a plan into an accomplished fact. Do not add facts."
 )
 
 # The write_fields schema. THIS IS THE ONLY FIELD SET.
@@ -192,36 +173,27 @@ _RW_DESC = (
 # Do not read the column names as a second field set.
 _FIELDS = {
     "keep": {"type": "boolean",
-             "description": "false ONLY for pure chit-chat/noise with zero "
-                            "work content."},
+             "description": "False only when the entire message has no "
+                            "concrete information and serves only a social or "
+                            "conversational function. When uncertain, keep it."},
     "topic": {"type": "string",
-              "description": "2-5 word WORKSTREAM label: the ongoing line of "
-                             "work this message belongs to, NOT a summary of "
-                             "this message. REUSE, DO NOT MINT: if a registry "
-                             "row you retrieved shows a `topic:` naming the same "
-                             "line of work, copy it CHARACTER-FOR-CHARACTER, "
-                             "even when this message covers a different facet, a "
-                             "later stage, a revision or a narrower detail. Only "
-                             "invent a label when no retrieved topic covers this "
-                             "work at all. A topic spans MANY messages (dozens); "
-                             "if a label could only ever apply to this one "
-                             "message it is too specific. A message that CHANGES "
-                             "a decision keeps the topic of the decision it "
-                             "changes."},
+              "description": "Short reusable label for the subject or matter. "
+                             "Reuse a retrieved label only when it refers to the "
+                             "same matter; otherwise choose a concise label. "
+                             "Use an empty string when the subject is unclear."},
     "phase": {"type": "string",
-              "description": "2-4 word phase label for where this work CURRENTLY "
-                             "stands. Phase tracks PROGRESS, not identity -- it "
-                             "advances as work moves forward. DO NOT reuse an "
-                             "earlier phase when work has moved on. Contrast with "
-                             "`topic` which is the identity and stays the same."},
+              "description": "Short label for the stage or progress of the "
+                             "matter if supported, otherwise an empty string. "
+                             "Reuse an existing compatible label without "
+                             "forcing an unrelated stage."},
     # THE DECISION TEST LIVES HERE. It used to be a separate `is_decision`
     # boolean whose description carried it, with this field reading "null unless
     # is_decision" -- two fields stating one claim, and the boolean was read by
     # nobody: `_commit` derives the flag from this field being non-null.
     "verdict": {"type": ["string", "null"],
                 "enum": ["new", "restate", "revision", None],
-                "description": "NULL unless this message takes a POSITION on a "
-                               "work question. Non-null for settling/locking a "
+                "description": "NULL unless this message takes a POSITION or "
+                               "states a value. Non-null for settling a "
                                "decision, accepting/approving, committing to "
                                "act, recommending or endorsing an option, "
                                "stating what should or should not be done -- "
@@ -307,16 +279,10 @@ def _tools(fields=None):
         {"type": "function", "function": {
             "name": "write_fields",
             "description":
-                "Write this message's memory record. Ends the turn. Before you "
-                "do: re-read [CURRENT MESSAGE] and [THREAD] above. The registry "
-                "rows you just retrieved tell you WHICH decision this belongs "
-                "to; the particulars you must write down come from the message "
-                "and its reply chain, not from those rows. A short reply like "
-                "'Checking with @analytics now.' carries almost nothing on its "
-                "own -- name the date, the report, the message it answers, so "
-                "the record stands alone. Writing 'earlier messages' or 'this "
-                "issue' instead loses that information permanently, because this "
-                "record REPLACES the message downstream.",
+                "Write this message's memory record and end the turn. Use the "
+                "current message and supported reply context for its details. "
+                "Use retrieved registry entries only when relevant, and make "
+                "the restatement understandable without inventing details.",
             "parameters": {"type": "object", "properties": fields,
                            "required": ["keep", "topic", "rewritten"]}}},
     ]

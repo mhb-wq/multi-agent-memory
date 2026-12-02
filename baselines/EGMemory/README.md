@@ -193,11 +193,13 @@ environment variables are credentials and locations only: `DASHSCOPE_API_KEY`,
 
 ## Prompts
 
+The write prompt and write-tool descriptions use the generalized version; scenario-specific examples have been removed.
+
 `groupmem/prompts/` holds the two prompts the method runs on:
 
 | file | `prompt_sha[:8]` | |
 |---|---|---|
-| `write_system.txt` | `0b38a3bb` | write side: fields + verdict rules |
+| `write_system.txt` | `aad8dfa0` | write side: fields + verdict rules |
 | `qa_agentloop_system.txt` | `c3acab9e` | read-side agent loop |
 
 The hash is of the file with surrounding whitespace stripped. It is RECORDED, not

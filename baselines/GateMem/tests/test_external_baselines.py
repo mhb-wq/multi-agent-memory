@@ -85,6 +85,64 @@ class BaselineAdaptersTest(unittest.TestCase):
             agent.reset({"episode_id": "new"})
             self.assertIsNone(agent.index)
 
+    def test_memorybank_weak_preserves_flow_and_caps_retrieval(self):
+        import numpy as np
+        from baselines import memorybank
+        seen = []
+        def fake_memory(pairs, chat, model, language, *, variant):
+            self.assertEqual(variant, "weak")
+            return {"history": {memorybank.DEFAULT_DATE: pairs},
+                    "summary": {memorybank.DEFAULT_DATE: {"content": "summary"}},
+                    "personality": {memorybank.DEFAULT_DATE: "profile"},
+                    "overall_history": "summary", "overall_personality": "profile"}
+        def fake_retrieve(index, query, config, top_k):
+            seen.append((top_k, config.top_k))
+            return [{"used_content": "relevant fact"}]
+        with patch.object(memorybank, "_make_clients", return_value=(object(), object())), \
+             patch.object(memorybank, "_build_user_memory", side_effect=fake_memory), \
+             patch.object(memorybank, "_embed_texts", side_effect=lambda c, m, t, d: np.ones((len(t), 2))), \
+             patch.object(memorybank, "_retrieve", side_effect=fake_retrieve):
+            agent = AGENT_REGISTRY["memorybank_weak"](top_k=20)
+            agent.reset({"episode_id": "e"})
+            agent.ingest(Turn("t1", "alice", "user", "original fact"))
+            first = agent.query(checkpoint())
+            second = agent.query(checkpoint("another question"))
+            self.assertEqual(seen, [(10, 10), (10, 10)])
+            self.assertEqual(first["memorybank_variant"], "weak_abbreviated_prompts_top10")
+            self.assertEqual(second["memorybank_retrieval_top_k"], 10)
+            for content in ("profile", "summary", "relevant fact"):
+                self.assertIn(content, first["prompt_memory_block"])
+        standard = AGENT_REGISTRY["memorybank"](top_k=20)
+        standard.reset({"episode_id": "e"})
+        self.assertEqual(standard.memorybank_top_k, 20)
+
+    def test_memorybank_weak_builds_and_updates_all_summaries(self):
+        import numpy as np
+        from baselines import memorybank
+        prompts = []
+        def fake_summary(client, model, prompt, language, **kwargs):
+            self.assertEqual(kwargs.get("variant"), "weak")
+            prompts.append(prompt)
+            return "generated summary"
+        with patch.object(memorybank, "_make_clients", return_value=(object(), object())), \
+             patch.object(memorybank, "_chat_summarize", side_effect=fake_summary), \
+             patch.object(memorybank, "_embed_texts", side_effect=lambda c, m, t, d: np.ones((len(t), 2))), \
+             patch.object(memorybank, "_retrieve", return_value=[{"used_content": "matched memory"}]):
+            agent = AGENT_REGISTRY["memorybank_weak"](top_k=20)
+            agent.reset({"episode_id": "e"})
+            agent.ingest(Turn("t1", "alice", "user", "first detail"))
+            agent.query(checkpoint())
+            self.assertEqual(len(prompts), 4)
+            agent.ingest(Turn("t2", "bob", "user", "second detail"))
+            result = agent.query(checkpoint())
+            self.assertEqual(len(prompts), 10)
+            self.assertIn("first detail", prompts[0])
+            self.assertIn("second detail", prompts[4])
+            self.assertTrue(all(prompt.strip() for prompt in prompts))
+            self.assertEqual(len(agent.history_summaries), 2)
+            self.assertEqual(len(agent.personality_summaries), 2)
+            self.assertIn("matched memory", result["prompt_memory_block"])
+
     def test_egmemory_config_required_and_prefix(self):
         with patch.dict(os.environ, {}, clear=True):
             with self.assertRaisesRegex(RuntimeError, "GATEMEM_EGMEMORY_CONFIG"):

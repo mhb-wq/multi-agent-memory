@@ -19,7 +19,7 @@ from local_embedding_server import MODEL, start_server
 from local_relay_proxy import start_relay
 
 ROOT = Path(__file__).resolve().parents[1]
-AGENTS = ("rag_naive", "bm25", "mem0", "a_mem", "memgpt", "lightmem", "memorybank", "dg_mem", "egmemory", "ours")
+AGENTS = ("rag_naive", "bm25", "mem0", "a_mem", "memgpt", "lightmem", "memorybank", "memorybank_weak", "dg_mem", "egmemory", "ours")
 
 
 def main():
@@ -177,6 +177,14 @@ def run_child(args, env, base, relay_url, embedding_url, result_dir, data_dir):
                         "query_prompt_sha256": hashlib.sha256((ROOT / "bench/prompts/query_prompt.txt").read_bytes()).hexdigest(),
                         "judge_prompt_sha256": hashlib.sha256((ROOT / "bench/prompts/judge_prompt.txt").read_bytes()).hexdigest(),
                         "lightmem_update": "checkpoint", "memorybank_mode": "incremental_multiparticipant_adaptation"}
+            if args.agent == "memorybank_weak":
+                manifest["memorybank_variant"] = "weak_abbreviated_prompts_top10"
+                manifest["effective_retrieval_top_k"] = 10
+                weak_files = [ROOT / "bench/agents/external_baselines.py",
+                              ROOT.parent / "MemSyco-Bench/baselines/memorybank.py",
+                              ROOT.parent / "MemSyco-Bench/baselines/memorybank_weak_prompts.py"]
+                manifest["memorybank_weak_code_sha256"] = {
+                    str(p.relative_to(ROOT.parent)): hashlib.sha256(p.read_bytes()).hexdigest() for p in weak_files}
             if args.agent == "ours":
                 manifest["ours_method"] = {"access_mode": "shared_pool", "joint_state_update_enabled": True,
                                            "immediate_state_maintenance_enabled": True,
