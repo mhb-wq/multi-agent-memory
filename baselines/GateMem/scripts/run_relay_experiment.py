@@ -181,6 +181,9 @@ def run_child(args, env, base, relay_url, embedding_url, result_dir, data_dir):
                 manifest["ours_method"] = {"access_mode": "shared_pool", "joint_state_update_enabled": True,
                                            "immediate_state_maintenance_enabled": True,
                                            "independent_state_read_enabled": True,
+                                           "deep_sleep_enabled": env.get("OURS_DEEP_SLEEP_ENABLED", "true").strip().lower() in {"true", "1"},
+                                           "deep_sleep_interval": 50,
+                                           "answer_message_timestamps_enabled": False,
                                            "reasoning_policy": "provider_default"}
             (result_dir / "experiment_manifest.json").write_text(
                 json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

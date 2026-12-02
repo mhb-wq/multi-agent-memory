@@ -55,6 +55,7 @@ class CompatibleJsonModel:
             "state": prompts.UPDATE,
             "route": prompts.ROUTE,
             "sleep": prompts.SLEEP,
+            "deep_sleep": prompts.DEEP_SLEEP,
         }[stage]
         options = dict(settings.request_options)
         if any(k in options for k in ("model", "messages", "response_format", "stream")):

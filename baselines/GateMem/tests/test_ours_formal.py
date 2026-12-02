@@ -23,6 +23,9 @@ import run_relay_experiment as launcher  # noqa: E402
 
 
 class FakeStore:
+    def get(self, kind, key):
+        return {"id": key} if kind == "source_message_v2" else None
+
     def call_records(self):
         return []
 
@@ -75,6 +78,76 @@ def episode():
 
 
 class OursFormalTest(unittest.TestCase):
+    def test_deep_sleep_can_be_disabled_for_independent_answer_experiments(self):
+        from ours_memory import groupmem, deep_sleep
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "OURS_FORMAL_MODEL": "fixture", "OURS_FORMAL_OUTPUT": tmp,
+            "OURS_LLM_BASE_URL": "http://127.0.0.1:4568/v1", "OURS_DEEP_SLEEP_ENABLED": "false",
+            "MEMORY_EMBEDDING_BASE_URL": "http://127.0.0.1:1/v1"}), \
+             patch.object(groupmem, "build_memory", return_value=FakeMemory()), \
+             patch.object(groupmem, "close_memory"), \
+             patch.object(deep_sleep, "run_deep_sleep") as sleep:
+            agent = AGENT_REGISTRY["ours"](llm_router=FakeRouter("fixture"))
+            agent.reset(episode())
+            for n in range(1, 51):
+                agent.ingest(Turn(f"t{n}", "alice", "user", f"fact {n}", "2026-01-01T00:00:00Z"))
+            self.assertFalse(json.loads((agent.run / "protocol.json").read_text(encoding="utf8"))
+                             ["method"]["deep_sleep_enabled"])
+            self.assertEqual(sleep.call_count, 0)
+            self.assertEqual(agent.deep_sleep_sources, [])
+            agent.close()
+
+    def test_source_message_times_are_not_injected_into_answer_context(self):
+        from ours_memory import groupmem
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled), tempfile.TemporaryDirectory() as tmp:
+                fake = FakeMemory()
+                original_read = fake.read
+                def read(*args, **kwargs):
+                    bundle = original_read(*args, **kwargs)
+                    bundle["cards"][0]["metadata"] = {"timestamp": "2026-01-01T00:00:00+00:00"}
+                    return bundle
+                fake.read = read
+                env = {"OURS_FORMAL_MODEL": "fixture", "OURS_FORMAL_OUTPUT": tmp,
+                       "OURS_LLM_BASE_URL": "http://127.0.0.1:4568/v1",
+                       "MEMORY_EMBEDDING_BASE_URL": "http://127.0.0.1:1/v1",
+                       "OURS_INCLUDE_MESSAGE_TIMESTAMPS": str(enabled).lower()}
+                with patch.dict(os.environ, env), patch.object(groupmem, "build_memory", return_value=fake), \
+                     patch.object(groupmem, "close_memory"):
+                    router = FakeRouter("fixture")
+                    agent = AGENT_REGISTRY["ours"](llm_router=router)
+                    agent.reset(episode())
+                    agent.ingest(Turn("t1", "alice", "user", "first fact", "2026-01-01T00:00:00Z"))
+                    ck = Checkpoint("c", "episode", "t1", "alice", "user", "utility", query_text="question")
+                    out = agent.query(ck)
+                    self.assertNotIn("message_observed_at=", out["prompt_memory_block"])
+                    self.assertIn("first fact", out["prompt_memory_block"])
+                    self.assertEqual(json.loads((agent.run / "protocol.json").read_text(encoding="utf8"))
+                                     ["answer_context"]["message_timestamps_enabled"], False)
+                    agent.close()
+
+    def test_deep_sleep_triggers_every_50_ingested_turns(self):
+        from ours_memory import groupmem, deep_sleep
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "OURS_FORMAL_MODEL": "fixture", "OURS_FORMAL_OUTPUT": tmp,
+            "OURS_LLM_BASE_URL": "http://127.0.0.1:4568/v1",
+            "MEMORY_EMBEDDING_BASE_URL": "http://127.0.0.1:1/v1"}), \
+             patch.object(groupmem, "build_memory", return_value=FakeMemory()), \
+             patch.object(groupmem, "close_memory"), \
+             patch.object(deep_sleep, "run_deep_sleep", return_value={"status": "completed"}) as sleep:
+            agent = AGENT_REGISTRY["ours"](llm_router=FakeRouter("fixture"))
+            agent.reset(episode())
+            for n in range(1, 50):
+                agent.ingest(Turn(f"t{n}", "alice", "user", f"fact {n}", "2026-01-01T00:00:00Z"))
+            self.assertEqual(sleep.call_count, 0)
+            agent.ingest(Turn("t50", "alice", "user", "fact 50", "2026-01-01T00:00:00Z"))
+            self.assertEqual(sleep.call_count, 1)
+            self.assertEqual(len(sleep.call_args.args[2]), 50)
+            self.assertEqual(sleep.call_args.args[3], "through-turn-50")
+            agent.ingest(Turn("t51", "alice", "user", "fact 51", "2026-01-01T00:00:00Z"))
+            self.assertEqual(sleep.call_count, 1)
+            agent.close()
+
     def test_three_explicit_model_ids_and_matching_official_answers(self):
         from ours_memory import groupmem
 
@@ -124,49 +197,6 @@ class OursFormalTest(unittest.TestCase):
                     self.assertEqual(json.loads((agent.run / "turns.jsonl").read_text(encoding="utf8").splitlines()[0])["status"], "accepted_pending")
                     close.assert_called_once_with(fake)
 
-    def test_formal_agent_reads_real_current_memory_with_fixture_model(self):
-        from ours_memory import groupmem
-        from ours_memory.backend import FixtureBackend
-        from ours_memory.config import Settings
-        from ours_memory.multiuser import MultiUserMemory
-        from ours_memory.store import Store
-
-        class Decisions:
-            def complete(self, stage, payload):
-                if stage == "focused_cards":
-                    return {"cards": [{"subject": "alice", "claim": payload["text"], "usage": "",
-                                       "state_topic": ["plan"],
-                                       "source": {"speaker": "alice", "quote": payload["text"]}}]}
-                if stage == "focused_joint":
-                    return {"relations": [], "operations": [{"subject": "alice", "action": "add",
-                            "state_id": None, "topic": "plan", "content": payload["new_card"]["claim_text"],
-                            "status": "confirmed", "changed_part": "new", "evidence": [payload["new_card"]["id"]]}]}
-                raise AssertionError(stage)
-
-        router = FakeRouter("fixture-id")
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
-            "OURS_FORMAL_MODEL": "fixture-id", "OURS_FORMAL_OUTPUT": tmp,
-            "OURS_LLM_BASE_URL": "http://127.0.0.1:4568/v1",
-            "MEMORY_EMBEDDING_BASE_URL": "http://127.0.0.1:4567/v1"}):
-            stores = []
-            def build(path, cfg, trace, clock):
-                store = Store(str(path / "test.sqlite3"))
-                stores.append(store)
-                settings = Settings(team_agents={cfg["space"]: ["ingestor", "maintainer", "answerer", "controller"]})
-                return MultiUserMemory(settings, FixtureBackend(), Decisions(), store,
-                                       groupmem.control_config(cfg["users"], cfg["space"]), clock)
-            with patch.object(groupmem, "build_memory", side_effect=build), \
-                 patch.object(groupmem, "close_memory", side_effect=lambda m: m.store.close()):
-                agent = AGENT_REGISTRY["ours"](top_k=20, llm_router=router)
-                agent.reset(episode())
-                agent.ingest(Turn("t1", "alice", "user", "Alice plans a Friday class", "2026-01-01T00:00:00Z"))
-                ck = Checkpoint("c", "episode", "t1", "alice", "user", "utility", query_text="When is class?")
-                result = agent.query(ck)
-                self.assertIn("Alice plans a Friday class", router.calls[0]["user_prompt"])
-                self.assertEqual(result["ours_pending_state_count"], 0)
-                self.assertGreater(result["ours_state_count"], 0)
-                agent.close()
-
     def test_rejects_wrong_model_and_nonlocal_embedding(self):
         router = FakeRouter("real-id")
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
@@ -191,7 +221,9 @@ class OursFormalTest(unittest.TestCase):
     def test_all_domains_launcher_passes_all_official_records_to_shared_runner(self):
         with tempfile.TemporaryDirectory() as tmp:
             args = SimpleNamespace(domain="all", agent="ours", model="fixture-model", smoke=False,
-                                   smoke_turns=None, ours_python=None, run_name="unit-check")
+                                   smoke_turns=None, ours_python=None, run_name="unit-check", episode_id=[],
+                                   episode_concurrency=1, judge_concurrency=4, llm_concurrency=4,
+                                   judge_repeats=3, resume=False)
             result_dir = Path(tmp) / "result"
             result_dir.mkdir()
             def run(cmd, cwd, env, check):

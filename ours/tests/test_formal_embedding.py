@@ -49,6 +49,7 @@ def test_formal_embedding_uses_shared_loopback_service(tmp_path, monkeypatch):
         assert calls[0][1]["model"] == "sentence-transformers/all-MiniLM-L6-v2"
         assert calls[0][1]["input"] == ["fixture text"]
         assert memory.settings.model == "fixture-model"
+        assert memory.settings.joint_state_update_enabled
         assert any(record["stage"] == "memos_embed" for record in memory.store.call_records())
     finally:
         if memory is not None:

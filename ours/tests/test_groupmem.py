@@ -11,6 +11,14 @@ from ours_memory.multiuser import MultiUserMemory
 from ours_memory.store import Store
 
 
+def test_qa_card_does_not_add_source_message_time():
+    card = {"author_id": "alice", "subject": "alice", "claim_text": "meeting discussed",
+            "source_quote": "meeting discussed", "metadata": {"timestamp": "2025-01-01T10:00:00Z"}}
+    assert "message_observed_at=" not in g.format_card(card)
+    card["metadata"]["source_time_unknown"] = "true"
+    assert "message_observed_at=" not in g.format_card(card)
+
+
 def test_asker_reaches_search_select_answer_and_review(env):  # noqa: F811
     m, model, _, _ = env
     ingest(m)

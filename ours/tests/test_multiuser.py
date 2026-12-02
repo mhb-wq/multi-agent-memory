@@ -355,6 +355,25 @@ def test_no_memory_does_not_confirm_question_guess(env):
     assert not model.calls
 
 
+def test_answer_does_not_add_source_message_time(env):
+    m, model, _, _ = env
+    observed = "2026-10-24T09:30:00+08:00"
+    ingest(m, text="a confirmed arrangement", observed_at=observed)
+    bundle = read(m)
+    m.answer(actor(), bundle["bundle_id"], "what was said?")
+    payload = [payload for stage, payload in model.calls if stage == "answer"][-1]
+    assert "message_observed_at" not in payload["cards"][0]
+
+
+def test_answer_does_not_guess_unknown_message_time_from_recording_time(env):
+    m, model, _, _ = env
+    ingest(m, text="an undated arrangement", metadata={"source_time_unknown": "true"})
+    bundle = read(m)
+    m.answer(actor(), bundle["bundle_id"], "what was said?")
+    payload = [payload for stage, payload in model.calls if stage == "answer"][-1]
+    assert "message_observed_at" not in payload["cards"][0]
+
+
 def test_answer_review_and_last_moment_revocation(env):
     m, model, _, _ = env
     ingest(m)

@@ -1,8 +1,7 @@
 """Research implementation. Operational checks are not benchmark results."""
 
 from .config import Settings
-from .control import Actor
 from .models import Caller, Event, ReadRequest
-from .multiuser import MultiUserMemory
+from .service import MemoryService
 
-__all__ = ["Actor", "Caller", "Event", "MultiUserMemory", "ReadRequest", "Settings"]
+__all__ = ["Caller", "Event", "MemoryService", "ReadRequest", "Settings"]
