@@ -359,7 +359,6 @@ def build_memory(run, cfg, trace, clock):
         card_mode="direct",
         joint_state_update_enabled=method.get("joint_state_update_enabled", False),
         immediate_state_maintenance_enabled=method.get("immediate_state_maintenance_enabled", True),
-        deep_sleep_enabled=method.get("deep_sleep_enabled", False),
         independent_state_read_enabled=method.get("independent_state_read_enabled", False),
         retries=1,
         request_options=({"thinking": {"type": "disabled"}} if protocol.get("reasoning_policy", "disabled") == "disabled" else {}),

@@ -4,7 +4,7 @@
 
 当前工作区适配器不再将来源消息时间作为附加字段放入回答上下文。记忆内容本身的时间描述和内部时间记录保留。
 
-当前适配器此前已有额外深度 Sleep；若要独立测试回答时间字段，可设置 `OURS_DEEP_SLEEP_ENABLED=false`。这不关闭原有实时状态维护。新代码改变实验协议，必须使用新的运行目录；`实验隔离/ours_frozen_20261123` 和已完成正式结果保持原样，SocialMemBench 旧正式入口仍然使用冻结版。
+该入口使用实时状态维护，不进行额外的深度 Sleep。代码改变实验协议时必须使用新的运行目录；历史实验结果以各自保存的配置和代码版本为准。
 
 Ours 注册为 GateMem 的 `ours` agent，通过 `baselines/GateMem/scripts/run_relay_experiment.py` 使用与基线相同的 `run_eval.py`、官方回答模板、规则评分和 Judge。每个 episode 创建独立数据库和向量目录，按 checkpoint 增量摄入消息；不将题目隐藏标注交给记忆或回答模型。
 

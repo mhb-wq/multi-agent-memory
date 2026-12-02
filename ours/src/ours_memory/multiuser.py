@@ -1721,19 +1721,6 @@ class MultiUserMemory:
                 event = envelopes.get(card["source_event_ids"][0])
                 if (
                     event
-                    and not (shared and self.settings.deep_sleep_enabled and card.get("deep_sleep_source")
-                             and any(not (s := self.store.get("source_message_v2", c.get("id", "")))
-                                     or s.get("space") != actor.space_id or s.get("deleted") or s.get("blocked")
-                                     for c in (card.get("source") or {}).get("context", [])))
-                    and not (shared and self.settings.deep_sleep_enabled and card.get("sleep_superseded_by")
-                             and self.core._visible(self.store.get("card", card["sleep_superseded_by"]),
-                                                    self._internal(actor, actor.principal_id))
-                             and all(i in envelopes for i in (self.store.get("card", card["sleep_superseded_by"]) or {})
-                                     .get("source_event_ids", []))
-                             and all((s := self.store.get("source_message_v2", c.get("id", "")))
-                                     and s.get("space") == actor.space_id and not s.get("deleted") and not s.get("blocked")
-                                     for c in ((self.store.get("card", card["sleep_superseded_by"]) or {})
-                                               .get("source") or {}).get("context", [])))
                     and card["scope"] in {"global", scope}
                     and (self.control.access_mode == "shared_pool"
                          or set(card.get("conditions") or ()) <= requested_conditions)
@@ -1746,11 +1733,9 @@ class MultiUserMemory:
             seen_cards: set[str] = set()
             if shared and cards:
                 policy = stable_id("shared_pool", actor.space_id)
-                extra_search = (sum(1 for c in self.store.all("card") if c.get("team_id") == actor.space_id
-                                    and c.get("sleep_superseded_by")) if self.settings.deep_sleep_enabled else 0)
                 hits = self.backend.search_shared(
                     f"{actor.principal_id} {query}", self._internal(actor, actor.principal_id),
-                    policy, self.settings.candidate_limit + extra_search,
+                    policy, self.settings.candidate_limit,
                 )
                 for hit in hits:
                     mapping = self.store.get("memory", hit.memory_id)
@@ -1793,26 +1778,6 @@ class MultiUserMemory:
                 # Preserve the single public index's native ranking. Neither
                 # State nor per-person quotas may replace these candidates.
                 ordered = [key for _, key in hits_by_subject.get("shared_pool", [])][:limit]
-                if self.settings.deep_sleep_enabled and limit > 1:
-                    # Reserve at most two of the existing Top-K slots for one-hop
-                    # related evidence. Never cross spaces or expose unavailable cards.
-                    extra = []
-                    for key in ordered:
-                        for link in self.store.all("deep_sleep_link"):
-                            if link.get("space") != actor.space_id or key not in (link.get("left"), link.get("right")):
-                                continue
-                            other = link["right"] if key == link["left"] else link["left"]
-                            sources = [self.store.get("source_message_v2", i) for i in link.get("message_ids", [])]
-                            if (other in cards and other not in ordered and other not in extra and sources
-                                    and all(s and s.get("space") == actor.space_id and not s.get("deleted")
-                                            and not s.get("blocked") for s in sources)):
-                                extra.append(other)
-                            if len(extra) >= min(2, limit - 1):
-                                break
-                        if len(extra) >= min(2, limit - 1):
-                            break
-                    if extra:
-                        ordered = ordered[:limit - len(extra)] + extra
                 candidates = {key: cards[key] for key in ordered}
             if purpose == "current" and not shared:
                 # A confirmed state's own evidence must reach the selector even when its

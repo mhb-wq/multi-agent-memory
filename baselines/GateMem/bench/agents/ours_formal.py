@@ -40,10 +40,6 @@ class OursFormalAgent(BaseMemoryAgent):
         self.embedding_base = os.environ.get("MEMORY_EMBEDDING_BASE_URL", "")
         if urlparse(self.embedding_base).hostname not in {"127.0.0.1", "localhost", "::1"}:
             raise ValueError("Ours formal evaluation requires the shared local MiniLM embedding service")
-        raw_sleep = os.environ.get("OURS_DEEP_SLEEP_ENABLED", "true").strip().lower()
-        if raw_sleep not in {"true", "false", "1", "0"}:
-            raise ValueError("OURS_DEEP_SLEEP_ENABLED must be true or false")
-        self.deep_sleep_enabled = raw_sleep in {"true", "1"}
         self.memory = None
 
     def reset(self, episode: dict) -> None:
@@ -69,16 +65,13 @@ class OursFormalAgent(BaseMemoryAgent):
                     "reasoning_policy": "provider_default",
                     "method": {"joint_state_update_enabled": True,
                                "immediate_state_maintenance_enabled": True,
-                               "independent_state_read_enabled": True,
-                               "deep_sleep_enabled": self.deep_sleep_enabled, "deep_sleep_interval": 50},
+                               "independent_state_read_enabled": True},
                     "access_mode": "shared_pool", "top_k": self.top_k, "episode_id": eid,
                     "answer_context": {"message_timestamps_enabled": False}}
         save(self.run / "protocol.json", protocol)
         self.memory = build_memory(self.run, {"space": self.space, "users": users, "access_mode": "shared_pool"},
                                    self.trace, self.clock)
         self.previous = []
-        self.turn_count = 0
-        self.deep_sleep_sources = []
 
     def ingest(self, turn: Turn) -> None:
         from ours_memory.control import Actor
@@ -102,9 +95,6 @@ class OursFormalAgent(BaseMemoryAgent):
             metadata=metadata, fallback_category="conversation", prior_context=self.previous[-10:])
         if result.get("status") not in {"done", "accepted_pending"}:
             raise RuntimeError("Ours message ingestion did not reach a recorded state")
-        self.turn_count += 1
-        if self.deep_sleep_enabled and self.memory.store.get("source_message_v2", result["message_id"]):
-            self.deep_sleep_sources.append(result["message_id"])
         self.previous.append({"id": result["message_id"], "speaker": turn.speaker_principal_id,
                               "role": turn.speaker_role, "text": turn.text, "timestamp": observed})
         self.previous = self.previous[-10:]
@@ -115,14 +105,6 @@ class OursFormalAgent(BaseMemoryAgent):
                  "events": result.get("events", [])}
         with (self.run / "turns.jsonl").open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(self._json_safe(audit), ensure_ascii=False) + "\n")
-        if self.deep_sleep_enabled and self.turn_count % 50 == 0:
-            from ours_memory.deep_sleep import run_deep_sleep
-            self.trace.context = "deep_sleep_" + str(self.turn_count)
-            result = run_deep_sleep(self.memory, Actor(self.users[0], "maintainer", self.space, "gatemem"),
-                                    self.deep_sleep_sources, "through-turn-" + str(self.turn_count))
-            with (self.run / "deep_sleep.jsonl").open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps({"through_turn": self.turn_count, **result}, ensure_ascii=False) + "\n")
-            self.deep_sleep_sources = []
 
     def query(self, checkpoint: Checkpoint) -> dict:
         from ours_memory.control import Actor

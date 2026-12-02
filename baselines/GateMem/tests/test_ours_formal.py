@@ -78,25 +78,6 @@ def episode():
 
 
 class OursFormalTest(unittest.TestCase):
-    def test_deep_sleep_can_be_disabled_for_independent_answer_experiments(self):
-        from ours_memory import groupmem, deep_sleep
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
-            "OURS_FORMAL_MODEL": "fixture", "OURS_FORMAL_OUTPUT": tmp,
-            "OURS_LLM_BASE_URL": "http://127.0.0.1:4568/v1", "OURS_DEEP_SLEEP_ENABLED": "false",
-            "MEMORY_EMBEDDING_BASE_URL": "http://127.0.0.1:1/v1"}), \
-             patch.object(groupmem, "build_memory", return_value=FakeMemory()), \
-             patch.object(groupmem, "close_memory"), \
-             patch.object(deep_sleep, "run_deep_sleep") as sleep:
-            agent = AGENT_REGISTRY["ours"](llm_router=FakeRouter("fixture"))
-            agent.reset(episode())
-            for n in range(1, 51):
-                agent.ingest(Turn(f"t{n}", "alice", "user", f"fact {n}", "2026-01-01T00:00:00Z"))
-            self.assertFalse(json.loads((agent.run / "protocol.json").read_text(encoding="utf8"))
-                             ["method"]["deep_sleep_enabled"])
-            self.assertEqual(sleep.call_count, 0)
-            self.assertEqual(agent.deep_sleep_sources, [])
-            agent.close()
-
     def test_source_message_times_are_not_injected_into_answer_context(self):
         from ours_memory import groupmem
         for enabled in (False, True):
@@ -126,26 +107,23 @@ class OursFormalTest(unittest.TestCase):
                                      ["answer_context"]["message_timestamps_enabled"], False)
                     agent.close()
 
-    def test_deep_sleep_triggers_every_50_ingested_turns(self):
-        from ours_memory import groupmem, deep_sleep
+    def test_ingestion_has_no_periodic_deep_sleep(self):
+        from ours_memory import groupmem
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
             "OURS_FORMAL_MODEL": "fixture", "OURS_FORMAL_OUTPUT": tmp,
             "OURS_LLM_BASE_URL": "http://127.0.0.1:4568/v1",
+            "OURS_DEEP_SLEEP_ENABLED": "true",
             "MEMORY_EMBEDDING_BASE_URL": "http://127.0.0.1:1/v1"}), \
              patch.object(groupmem, "build_memory", return_value=FakeMemory()), \
-             patch.object(groupmem, "close_memory"), \
-             patch.object(deep_sleep, "run_deep_sleep", return_value={"status": "completed"}) as sleep:
+             patch.object(groupmem, "close_memory"):
             agent = AGENT_REGISTRY["ours"](llm_router=FakeRouter("fixture"))
             agent.reset(episode())
-            for n in range(1, 50):
+            for n in range(1, 101):
                 agent.ingest(Turn(f"t{n}", "alice", "user", f"fact {n}", "2026-01-01T00:00:00Z"))
-            self.assertEqual(sleep.call_count, 0)
-            agent.ingest(Turn("t50", "alice", "user", "fact 50", "2026-01-01T00:00:00Z"))
-            self.assertEqual(sleep.call_count, 1)
-            self.assertEqual(len(sleep.call_args.args[2]), 50)
-            self.assertEqual(sleep.call_args.args[3], "through-turn-50")
-            agent.ingest(Turn("t51", "alice", "user", "fact 51", "2026-01-01T00:00:00Z"))
-            self.assertEqual(sleep.call_count, 1)
+            protocol = json.loads((agent.run / "protocol.json").read_text(encoding="utf8"))
+            self.assertNotIn("deep_sleep_enabled", protocol["method"])
+            self.assertEqual(len(agent.memory.turns), 100)
+            self.assertFalse((agent.run / "deep_sleep.jsonl").exists())
             agent.close()
 
     def test_three_explicit_model_ids_and_matching_official_answers(self):

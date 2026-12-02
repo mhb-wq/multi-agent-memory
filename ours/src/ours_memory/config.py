@@ -33,7 +33,6 @@ class Settings:
     independent_state_limit: int = 10
     joint_state_update_enabled: bool = False
     immediate_state_maintenance_enabled: bool = True
-    deep_sleep_enabled: bool = False
     joint_candidate_limit: int = 10
     state_similarity_threshold: float = 0.2
     candidate_limit: int = 20
@@ -76,7 +75,7 @@ class Settings:
                 or not math.isfinite(self.state_similarity_threshold)
                 or not -1 <= self.state_similarity_threshold <= 1):
             raise ValidationError("state_similarity_threshold 必须在 -1 到 1 之间")
-        for key in ("sleep_enabled", "state_enabled", "routing_enabled", "source_expansion_enabled", "independent_state_read_enabled", "joint_state_update_enabled", "immediate_state_maintenance_enabled", "deep_sleep_enabled"):
+        for key in ("sleep_enabled", "state_enabled", "routing_enabled", "source_expansion_enabled", "independent_state_read_enabled", "joint_state_update_enabled", "immediate_state_maintenance_enabled"):
             if type(getattr(self, key)) is not bool:
                 raise ValidationError(f"{key}必须是布尔值")
         for key in ("candidate_limit", "independent_state_limit", "joint_candidate_limit", "card_batch_size", "max_model_input_chars", "answer_max_input_chars", "max_context_chars", "answer_max_tokens", "state_max_tokens"):
