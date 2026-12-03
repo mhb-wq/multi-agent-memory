@@ -19,7 +19,7 @@ from local_embedding_server import MODEL, start_server
 from local_relay_proxy import start_relay
 
 ROOT = Path(__file__).resolve().parents[1]
-AGENTS = ("rag_naive", "bm25", "mem0", "a_mem", "memgpt", "lightmem", "memorybank", "memorybank_weak", "dg_mem", "egmemory", "ours")
+AGENTS = ("rag_naive", "bm25", "mem0", "a_mem", "memgpt", "lightmem", "memorybank_weak", "dg_mem", "egmemory", "ours")
 
 
 def main():

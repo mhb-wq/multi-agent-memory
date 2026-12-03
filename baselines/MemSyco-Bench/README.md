@@ -132,7 +132,7 @@ MemSyco-Bench treats all nine evaluation settings as peers. Integration lives in
 baselines/             unified interface for all memory baselines and controls
   toolkit/vendor/      MemZero, A-MEM, NaiveRAG shared toolkit code
   lightmem/vendor/     native LightMem package
-  memorybank/vendor/   MemoryBank helper code
+  memorybank_weak_prompts.py  prompts for the GateMem weak variant
 evaluation/            task runners, judging, and optimized memory reuse
 data/                  released benchmark JSONL files
 ```
@@ -146,7 +146,7 @@ conda create -n memsyco-bench python=3.10 -y
 conda activate memsyco-bench
 ```
 
-**Core install** (covers `NoMemory`, `RawDialogue`, `MemoryBank`, `MemGPT`, `Supermemory`):
+**Core install** (covers `NoMemory`, `RawDialogue`, `MemGPT`, `Supermemory`):
 
 ```bash
 pip install -r requirements.txt
@@ -191,7 +191,7 @@ Run a small example with one task and two memory settings:
   --limit 5
 ```
 
-The default driver runs nine peer settings: `NoMemory`, `RawDialogue`, `MemZero`, `A-MEM`, `LightMem`, `MemoryBank`, `NaiveRAG`, `MemGPT`, and `Supermemory`. Three extra post-retrieval MemZero controls (`MemZero+SelfReCheck`, `MemZero+MemGate`, `MemZero+DynPartition`) are registered but not in that default list; see [Baselines README](baselines/README.md). See the
+The default driver runs these peer settings: `NoMemory`, `RawDialogue`, `MemZero`, `A-MEM`, `LightMem`, `NaiveRAG`, `MemGPT`, and `Supermemory`. Three extra post-retrieval MemZero controls (`MemZero+SelfReCheck`, `MemZero+MemGate`, `MemZero+DynPartition`) are registered but not in that default list; see [Baselines README](baselines/README.md). See the
 [Evaluation README](evaluation/README.md) for the unified task runner and the
 [Baselines README](baselines/README.md) for per-method configuration.
 

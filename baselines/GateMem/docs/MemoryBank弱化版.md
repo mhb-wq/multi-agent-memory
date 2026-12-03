@@ -1,6 +1,6 @@
 # MemoryBank 弱化版
 
-这是有意减少提示词细节、缩小检索数量的实验变体，系统标识为 `memorybank_weak`。它不代表原版 MemoryBank，也不代表已有的 MemoryBank 实验成绩。原有 `memorybank` 标识及其提示词保留。
+这是有意减少提示词细节、缩小检索数量的实验变体，系统标识为 `memorybank_weak`。它不代表原版 MemoryBank，也不代表已有的 MemoryBank 实验成绩。仓库仅提供 `memorybank_weak` 入口；标准 `memorybank` 入口已移除。
 
 弱化版保留原始对话写入、分批事件摘要、分批画像、整体事件摘要、整体画像、向量检索、上下文拼接和回答。分别使用以下简短指令：
 

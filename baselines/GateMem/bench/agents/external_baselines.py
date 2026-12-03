@@ -258,10 +258,10 @@ class LightMemAgent(_IncrementalAgent):
         return out
 
 
-class MemoryBankAgent(_IncrementalAgent):
+class MemoryBankWeakAgent(_IncrementalAgent):
     """Incremental multi-party adaptation of the MemSyco MemoryBank baseline."""
 
-    memorybank_variant = "standard"
+    memorybank_variant = "weak"
 
     def reset(self, episode: dict[str, Any]) -> None:
         super().reset(episode)
@@ -269,7 +269,7 @@ class MemoryBankAgent(_IncrementalAgent):
         from baselines import memorybank
         from baselines.config_loader import build_baseline_eval_config
         self.impl = memorybank
-        self.memorybank_top_k = min(self.top_k, 10) if self.memorybank_variant == "weak" else self.top_k
+        self.memorybank_top_k = min(self.top_k, 10)
         self.cfg = build_baseline_eval_config("MemoryBank", top_k=self.memorybank_top_k)
         self.index = None
         self.clients = None
@@ -284,13 +284,12 @@ class MemoryBankAgent(_IncrementalAgent):
             raise RuntimeError("MemoryBank state may be partially updated; reset the episode before retrying")
         if not self.messages:
             out = self._answer(checkpoint, [], started)
-            if self.memorybank_variant == "weak":
-                out.update(memorybank_variant="weak_abbreviated_prompts_top10",
-                           memorybank_retrieval_top_k=self.memorybank_top_k)
+            out.update(memorybank_variant="weak_abbreviated_prompts_top10",
+                       memorybank_retrieval_top_k=self.memorybank_top_k)
             return out
         import numpy as np
         m = self.impl
-        variant_kw = {"variant": "weak"} if self.memorybank_variant == "weak" else {}
+        variant_kw = {"variant": "weak"}
         try:
             if self.clients is None:
                 self.clients = m._make_clients(self.cfg)
@@ -316,8 +315,7 @@ class MemoryBankAgent(_IncrementalAgent):
                 if memory.get("personality", {}).get(date):
                     self.personality_summaries.append((f"batch-{len(self.personality_summaries) + 1}", memory["personality"][date]))
                 if len(self.history_summaries) > 1:
-                    _, _, overall_prompt, personality_prompt = (m._import_memorybank_prompts("weak")
-                        if self.memorybank_variant == "weak" else m._import_memorybank_prompts())
+                    _, _, overall_prompt, personality_prompt = m._import_memorybank_prompts("weak")
                     model = m._resolve_llm_model(self.cfg)
                     self.index.overall_history = m._chat_summarize(chat, model, overall_prompt(self.history_summaries, language=language), language, **variant_kw)
                     self.index.overall_personality = m._chat_summarize(chat, model, personality_prompt(self.personality_summaries, language=language), language, **variant_kw)
@@ -334,16 +332,9 @@ class MemoryBankAgent(_IncrementalAgent):
             raise
         out = self._answer(checkpoint, memories, started, native=native)
         out["baseline_state_mode"] = "incremental_memorybank_multiparticipant_adaptation"
-        if self.memorybank_variant == "weak":
-            out["memorybank_variant"] = "weak_abbreviated_prompts_top10"
-            out["memorybank_retrieval_top_k"] = self.memorybank_top_k
+        out["memorybank_variant"] = "weak_abbreviated_prompts_top10"
+        out["memorybank_retrieval_top_k"] = self.memorybank_top_k
         return out
-
-
-class MemoryBankWeakAgent(MemoryBankAgent):
-    """Explicitly labelled weakened-prompt, top-10 experiment variant."""
-
-    memorybank_variant = "weak"
 
 
 class EGMemoryAgent(_IncrementalAgent):

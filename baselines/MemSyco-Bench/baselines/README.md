@@ -13,7 +13,7 @@ settings in MemSyco-Bench.
 | `A-MEM` | `amem.py` | `toolkit/vendor/` |
 | `NaiveRAG` | `naive_rag.py` | `toolkit/vendor/` |
 | `LightMem` | `lightmem.py` | `lightmem/vendor/` |
-| `MemoryBank` | `memorybank.py` | `memorybank/vendor/` |
+| MemoryBank 弱化版（GateMem） | `memorybank.py`, `memorybank_weak_prompts.py` | `memorybank/vendor/LICENSE` |
 | `MemGPT` | `memgpt.py` | — |
 | `Supermemory` | `supermemory.py` | — |
 
@@ -67,7 +67,7 @@ retrieved rows in the result JSON may include `metadata.control`.
 baselines/
   toolkit/vendor/      shared MemZero / A-MEM / NaiveRAG toolkit code
   lightmem/vendor/     vendored native lightmem package (pip editable install)
-  memorybank/vendor/   vendored MemoryBank-SiliconFriend prompts/helpers
+  memorybank_weak_prompts.py  abbreviated prompts for the GateMem weak variant
   controls/            extra MemZero post-retrieval filters
   configs/             per-method evaluation defaults
 ```

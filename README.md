@@ -10,13 +10,13 @@
 | [`baselines/GateMem`](baselines/GateMem) | GateMem 评测器、NaiveRAG、Mem0、A-MEM 和九种基线的适配入口 |
 | [`baselines/DG-Mem`](baselines/DG-Mem) | DG-Mem 匿名仓库快照；BM25 检索器也由此提供 |
 | [`baselines/EGMemory`](baselines/EGMemory) | EGMemory 匿名仓库快照 |
-| [`baselines/MemSyco-Bench/baselines`](baselines/MemSyco-Bench/baselines) | MemGPT、LightMem 和 MemoryBank 等基线实现及其 vendored 组件 |
+| [`baselines/MemSyco-Bench/baselines`](baselines/MemSyco-Bench/baselines) | MemGPT、LightMem 和 MemoryBank 弱化版等基线实现及其 vendored 组件 |
 | [`baselines/LightMem-upstream`](baselines/LightMem-upstream) | LightMem 官方源码快照，供对照；实验使用的实现见上一行 |
 | [`baselines/EvoMemState`](baselines/EvoMemState) | 用户指定的参考项目 |
 | [`ours`](ours) | 我们的记忆系统、GateMem 接口、配置、测试和固定版本的 MemOS 依赖源码 |
 | [`docs`](docs) | 基线来源、适配记录和历史实验准备说明 |
 
-九个基线的名称为 NaiveRAG、BM25、Mem0、A-MEM、MemGPT、LightMem、MemoryBank、DG-Mem、EGMemory。入口在 [`external_baselines.py`](baselines/GateMem/bench/agents/external_baselines.py) 和 GateMem 内置 agent。A-MEM、MemGPT、MemoryBank、LightMem 等存在 benchmark 适配或轻量实现，具体差异见[适配说明](docs/GateMem适配说明与检查结果.md)，不能直接声称均为论文官方完整复现。
+九个基线的名称为 NaiveRAG、BM25、Mem0、A-MEM、MemGPT、LightMem、MemoryBank（弱化版）、DG-Mem、EGMemory。入口在 [`external_baselines.py`](baselines/GateMem/bench/agents/external_baselines.py) 和 GateMem 内置 agent。A-MEM、MemGPT、MemoryBank、LightMem 等存在 benchmark 适配或轻量实现，具体差异见[适配说明](docs/GateMem适配说明与检查结果.md)，不能直接声称均为论文官方完整复现。
 
 EGMemory 的多轮原生读取在本接入中每题共享 `top_k` 条不同记忆节点的预算，默认 20；检索后的最终回答与其他基线使用 GateMem 官方统一回答模板。原生检索产生的临时答案不会用作最终答案，该流程增加一次模型回答调用。不同系统的条目长度和 token 仍可能不同。当前配置使用 MiniLM 向量及 `noop` 重排序器。详见[EGMemory 检索限制与回答流程](baselines/GateMem/configs/EGMemory-检索限制说明.md)。
 

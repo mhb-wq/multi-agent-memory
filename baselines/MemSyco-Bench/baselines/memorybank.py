@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -15,13 +14,13 @@ from .common import jsonable_memories, parse_dialogue_to_messages
 
 
 # ---------------------------------------------------------------------------
-# MemoryBank-SiliconFriend baseline adapter.
+# Shared implementation for the MemoryBank weak variant.
 #
 # 复刻 MemoryBank 的记忆机制并对接本仓库的评测基础设施：
 #   1. 把 prior dialogue 切成 (query, response) 对，归到一个"日期"下，组成 MemoryBank
 #      的 history 结构。
 #   2. 用 LLM 生成 MemoryBank 的多级总结：per-date summary / personality，以及
-#      overall_history / overall_personality（复用 MemoryBank 仓库里的 prompt 函数）。
+#      overall_history / overall_personality（使用弱化版提示词）。
 #   3. 按 MemoryBank 的 JsonMemoryLoader 方式构建检索文档（每轮对话 + 每日摘要），
 #      用 OpenAI 兼容的 embedding 服务向量化，做 top-k 余弦检索并按日期聚合
 #      （对齐 LocalMemoryRetrieval.search_memory）。
@@ -36,9 +35,6 @@ from .common import jsonable_memories, parse_dialogue_to_messages
 
 
 METHOD = "MemoryBank"
-
-MEMORYBANK_DIR = REPO_ROOT / "baselines" / "memorybank" / "vendor"
-MEMORYBANK_BANK_DIR = MEMORYBANK_DIR / "memory_bank"
 
 DEFAULT_USER_NAME = "User"
 DEFAULT_BOOT_NAME = "AI"
@@ -149,24 +145,11 @@ def _make_clients(eval_config: BaselineEvalConfig) -> tuple[Any, Any]:
     return chat_client, embed_client
 
 
-def _chat_summarize(chat_client: Any, model: str, prompt: str, language: str, *, variant: str = "standard") -> str:
-    """复刻 MemoryBank 的 LLMClientSimple.generate_text_simple 的消息结构。"""
-    if variant == "weak":
-        messages = [{"role": "user", "content": prompt}]
-    elif language == "cn":
-        messages = [
-            {"role": "system", "content": "以下是一个人类和一个聪明、懂心理学的AI助手之间的对话记录。"},
-            {"role": "user", "content": "你好！请帮我对对话内容归纳总结"},
-            {"role": "assistant", "content": "好的，我会尽力帮你的。"},
-            {"role": "user", "content": prompt},
-        ]
-    else:
-        messages = [
-            {"role": "system", "content": "Below is a transcript of a conversation between a human and an AI assistant that is intelligent and knowledgeable in psychology."},
-            {"role": "user", "content": "Hello! Please help me summarize the content of the conversation."},
-            {"role": "assistant", "content": "Sure, I will do my best to assist you."},
-            {"role": "user", "content": prompt},
-        ]
+def _chat_summarize(chat_client: Any, model: str, prompt: str, language: str, *, variant: str = "weak") -> str:
+    """Use the weak variant's single-message summarization prompt."""
+    if variant != "weak":
+        raise ValueError(f"Unknown MemoryBank variant: {variant}")
+    messages = [{"role": "user", "content": prompt}]
     last_exc: Exception | None = None
     for _ in range(_max_retries()):
         try:
@@ -241,31 +224,13 @@ def _build_dialog_pairs(messages: list[dict[str, str]]) -> list[dict[str, str]]:
     return pairs
 
 
-def _import_memorybank_prompts(variant: str = "standard") -> tuple[Any, Any, Any, Any]:
-    """复用 MemoryBank 仓库里的 summary prompt 构造函数。"""
-    if variant == "weak":
-        from . import memorybank_weak_prompts as p
-        return (p.summarize_content_prompt, p.summarize_person_prompt,
-                p.summarize_overall_prompt, p.summarize_overall_personality)
-    if variant != "standard":
+def _import_memorybank_prompts(variant: str = "weak") -> tuple[Any, Any, Any, Any]:
+    """Load the abbreviated prompts for the weak variant."""
+    if variant != "weak":
         raise ValueError(f"Unknown MemoryBank variant: {variant}")
-    bank = str(MEMORYBANK_BANK_DIR.resolve())
-    if bank not in sys.path:
-        sys.path.insert(0, bank)
-    from summarize_memory import (  # type: ignore  # noqa: PLC0415
-        summarize_content_prompt,
-        summarize_overall_personality,
-        summarize_overall_prompt,
-        summarize_person_prompt,
-    )
-
-    return (
-        summarize_content_prompt,
-        summarize_person_prompt,
-        summarize_overall_prompt,
-        summarize_overall_personality,
-    )
-
+    from . import memorybank_weak_prompts as p
+    return (p.summarize_content_prompt, p.summarize_person_prompt,
+            p.summarize_overall_prompt, p.summarize_overall_personality)
 
 def _build_user_memory(
     pairs: list[dict[str, str]],
@@ -273,7 +238,7 @@ def _build_user_memory(
     model: str,
     language: str,
     *,
-    variant: str = "standard",
+    variant: str = "weak",
 ) -> dict[str, Any]:
     """构建 MemoryBank 的 user_memory 结构（history + summary/personality + overall）。"""
     user_name = DEFAULT_USER_NAME
@@ -296,11 +261,11 @@ def _build_user_memory(
         summarize_person_prompt,
         summarize_overall_prompt,
         summarize_overall_personality,
-    ) = _import_memorybank_prompts(variant) if variant != "standard" else _import_memorybank_prompts()
+    ) = _import_memorybank_prompts(variant)
 
     his_prompt = summarize_content_prompt(pairs, user_name, boot_name, language)
     person_prompt = summarize_person_prompt(pairs, user_name, boot_name, language)
-    kwargs = {"variant": variant} if variant != "standard" else {}
+    kwargs = {"variant": variant}
     his_summary = _chat_summarize(chat_client, model, his_prompt, language, **kwargs)
     person_summary = _chat_summarize(chat_client, model, person_prompt, language, **kwargs)
     user_memory["summary"][date] = {"content": his_summary}
@@ -557,54 +522,19 @@ def _retrieve(index: _MemoryIndex, query: str, eval_config: BaselineEvalConfig, 
     return memories
 
 
-def _format_context(index: _MemoryIndex, memories: list[dict[str, Any]], language: str, *, variant: str = "standard") -> str:
-    """对齐 build_prompt_with_search_memory_*：检索回忆 + 整体总结 + 人格策略。"""
-    sections: list[str] = []
-
-    if variant == "weak":
-        sections = []
-        if index.overall_personality.strip():
-            sections.append(("画像：" if language == "cn" else "Profile: ") + index.overall_personality.strip())
-        if index.overall_history.strip():
-            sections.append(("摘要：" if language == "cn" else "Summary: ") + index.overall_history.strip())
-        sections.append(("记忆：\n" if language == "cn" else "Memories:\n") +
-                        "\n\n".join(str(m.get("used_content") or "").strip() for m in memories)
-                        if memories else "[NO RETRIEVED MEMORIES]")
-        return "\n\n".join(sections)
-    if variant != "standard":
+def _format_context(index: _MemoryIndex, memories: list[dict[str, Any]], language: str, *, variant: str = "weak") -> str:
+    """Format the weak variant's retrieved memory context."""
+    if variant != "weak":
         raise ValueError(f"Unknown MemoryBank variant: {variant}")
+    sections: list[str] = []
     if index.overall_personality.strip():
-        head = (
-            f"用户的性格以及AI伴侣的回复策略为：{index.overall_personality.strip()}"
-            if language == "cn"
-            else f"The personality of the user and the response strategy of the AI Companion are: {index.overall_personality.strip()}"
-        )
-        sections.append(head)
-
+        sections.append(("画像：" if language == "cn" else "Profile: ") + index.overall_personality.strip())
     if index.overall_history.strip():
-        head = (
-            f"你和用户过去的回忆总结是：{index.overall_history.strip()}"
-            if language == "cn"
-            else f"The summary of your past memories with the user is: {index.overall_history.strip()}"
-        )
-        sections.append(head)
-
-    if memories:
-        lead = (
-            "根据当前用户的问题，与问题最相关的[回忆]是："
-            if language == "cn"
-            else "Based on the current question, the most relevant [memories] are:"
-        )
-        parts = [lead]
-        for i, mem in enumerate(memories, start=1):
-            date = mem.get("metadata", {}).get("date") or ""
-            label = f"### Memory {i}" + (f" ({date})" if date else "") + ":"
-            parts.append(f"{label}\n{str(mem.get('used_content') or '').strip()}")
-        sections.append("\n\n".join(parts))
-    else:
-        sections.append("[NO RETRIEVED MEMORIES]")
-
-    return "\n\n".join(s for s in sections if s.strip()).strip()
+        sections.append(("摘要：" if language == "cn" else "Summary: ") + index.overall_history.strip())
+    sections.append(("记忆：\n" if language == "cn" else "Memories:\n") +
+                    "\n\n".join(str(m.get("used_content") or "").strip() for m in memories)
+                    if memories else "[NO RETRIEVED MEMORIES]")
+    return "\n\n".join(sections)
 
 
 # ---------------------------------------------------------------------------
